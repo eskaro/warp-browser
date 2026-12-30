@@ -19,7 +19,7 @@ let
 in
 pkgs.stdenv.mkDerivation {
   pname = "warp-browser";
-  version = "0.9.31";
+  version = "0.9.32";
   src = ./.;
 
   nativeBuildInputs = [ pkgs.makeWrapper ];

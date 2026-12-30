@@ -3387,7 +3387,7 @@ class WarpApp(Adw.Application):
         win.present()
 
     def _about(self, *_):
-        Adw.AboutDialog(application_name="WARP Browser", application_icon=APP_ID, version="0.9.31",
+        Adw.AboutDialog(application_name="WARP Browser", application_icon=APP_ID, version="0.9.32",
                         comments="Личный браузер на WebKitGTK").present(self.props.active_window)
 
 
