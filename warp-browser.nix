@@ -53,7 +53,8 @@ pkgs.stdenv.mkDerivation {
       --prefix GST_PLUGIN_PATH : "${gstPath}" \
       --prefix GIO_EXTRA_MODULES : "${pkgs.glib-networking}/lib/gio/modules" \
       --prefix GI_TYPELIB_PATH : "${typelib}" \
-      --prefix XDG_DATA_DIRS : "${pkgs.adwaita-icon-theme}/share" \
+      --prefix XDG_DATA_DIRS : "${pkgs.adwaita-icon-theme}/share:${pkgs.gtk4}/share:${pkgs.gsettings-desktop-schemas}/share" \
+      --prefix GSETTINGS_SCHEMA_DIR : "${pkgs.gtk4}/share/gsettings-schemas/${pkgs.gtk4.name}/glib-2.0/schemas:${pkgs.gsettings-desktop-schemas}/share/gsettings-schemas/${pkgs.gsettings-desktop-schemas.name}/glib-2.0/schemas:${pkgs.libadwaita}/share/gsettings-schemas/${pkgs.libadwaita.name}/glib-2.0/schemas" \
       --set LIBVA_DRIVER_NAME iHD \
       --set GST_PLUGIN_FEATURE_RANK "${rank}" \
       --add-flags "-m warp.main"
