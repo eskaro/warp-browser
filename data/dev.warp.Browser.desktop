@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=WARP Browser
+GenericName=Web Browser
+Comment=Личный браузер на WebKit
+Exec=warp-browser %U
+Icon=dev.warp.Browser
+Terminal=false
+Type=Application
+Categories=Network;WebBrowser;
+MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;
+StartupWMClass=dev.warp.Browser

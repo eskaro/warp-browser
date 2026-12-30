@@ -1,0 +1,45 @@
+name: flatpak
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, runner: ubuntu-24.04 }
+          - { arch: aarch64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install flatpak tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder elfutils appstream
+          flatpak remote-add --if-not-exists --user flathub https://flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive flathub org.gnome.Platform//51 org.gnome.Sdk//51
+      - name: Cache flatpak build
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/flatpak-builder
+          key: ${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('flatpak/*.yml') }}
+      - name: Build flatpak repo
+        run: |
+          flatpak-builder --disable-rofiles-fuse --force-clean --repo=repo \
+            --default-branch=stable flatpak/dev.warp.Browser.yml
+      - name: Create bundle
+        run: |
+          flatpak build-bundle repo \
+            "dev.warp.Browser-${{ github.ref_name }}-${{ matrix.arch }}.flatpak" \
+            dev.warp.Browser stable
+      - name: Upload to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dev.warp.Browser-*.flatpak
+          generate_release_notes: true

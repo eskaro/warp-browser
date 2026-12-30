@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>WARP</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --accent:#5b6bdc; --rgb:91,107,220; --glow:.5; --cs:1;
+          --glass:rgba(255,255,255,.06); --edge:rgba(255,255,255,.14); --fg:#e9eaff; --bg:#05060f; }
+  :root[data-theme="light"] { --glass:rgba(0,0,0,.05); --edge:rgba(0,0,0,.14); --fg:#1b1d3a; --bg:#f1f2fb; }
+  :root[data-theme="light"] .stars { display:none; }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  html,body { height:100%; margin:0; }
+  body {
+    background: radial-gradient(1200px 700px at 50% 30%, rgba(var(--rgb),.10), transparent 70%), var(--bg);
+    color:var(--fg); font-family:"Inter","Cantarell",system-ui,sans-serif;
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:30px;
+    overflow:hidden;
+  }
+  .bg { position:fixed; inset:0; background-size:cover; background-position:center; z-index:-2; }
+  .bgdim { position:fixed; inset:0; z-index:-1; }
+  .stars { position:fixed; inset:0; pointer-events:none; }
+  .stars i { position:absolute; width:2px; height:2px; border-radius:50%; background:#fff; opacity:.5; }
+
+  /* ---- часы ---- */
+  .clock { position:relative; text-align:center; }
+  .clock[hidden] { display:none; }
+  .clock[data-pos="corner"] { position:fixed; top:26px; right:40px; text-align:right; }
+  .clock .time { font-weight:200; font-size:calc(78px*var(--cs)); letter-spacing:.04em; line-height:1;
+                 font-variant-numeric:tabular-nums;
+                 text-shadow:0 0 calc(34px*var(--glow)) rgba(var(--rgb),calc(var(--glow)*1.6)); }
+  .clock .date { margin-top:calc(8px*var(--cs)); font-size:calc(17px*var(--cs)); letter-spacing:.08em;
+                 color:color-mix(in srgb, var(--fg) 60%, transparent); }
+  .clock svg { width:calc(190px*var(--cs)); height:calc(190px*var(--cs)); overflow:visible;
+               filter:drop-shadow(0 0 calc(18px*var(--glow)) rgba(var(--rgb),var(--glow))); }
+  .gear { position:absolute; top:-10px; right:-34px; width:28px; height:28px; border-radius:10px; border:1px solid var(--edge);
+          background:var(--glass); color:var(--fg); cursor:pointer; opacity:0; transition:opacity .2s; font-size:14px; }
+  .clock[data-pos="corner"] .gear { right:auto; left:-34px; }
+  .clock:hover .gear { opacity:.8; }
+  .gear:hover { opacity:1 !important; border-color:var(--accent); }
+
+  .logo { display:flex; flex-direction:column; align-items:center; gap:14px; }
+  .logo img { width:88px; height:88px; border-radius:22px; filter:drop-shadow(0 0 22px rgba(var(--rgb),calc(var(--glow)*1.1))); }
+  .logo span { font-weight:200; font-size:30px; letter-spacing:.6em; padding-left:.6em; }
+  form { width:min(560px,86vw); transition:width .25s ease; position:relative; }
+  form:hover, form:focus-within { width:min(680px,92vw); }
+  input {
+    width:100%; height:56px; padding:0 24px; font-size:17px; color:inherit;
+    background:color-mix(in srgb, var(--glass) 100%, rgba(10,12,30,.35)); border:1px solid var(--edge); border-radius:16px; outline:none;
+    box-shadow:0 0 28px rgba(var(--rgb),calc(var(--glow)*.45));
+    transition:box-shadow .25s ease, border-color .25s ease;
+  }
+  input::placeholder { color:color-mix(in srgb, var(--fg) 40%, transparent); }
+  input:focus { border-color:var(--accent); box-shadow:0 0 38px rgba(var(--rgb),var(--glow)); }
+  .hint { position:absolute; left:0; right:0; top:64px; text-align:center; font-size:13px;
+          color:color-mix(in srgb, var(--fg) 45%, transparent); opacity:0; transition:opacity .25s ease; }
+  form:hover .hint, form:focus-within .hint { opacity:1; }
+  .dock { display:flex; gap:18px; margin-top:20px; flex-wrap:wrap; justify-content:center; max-width:min(860px,92vw); }
+  .dock a { width:78px; display:flex; flex-direction:column; align-items:center; gap:9px; text-decoration:none; color:var(--fg); }
+  .dock .ic {
+    --c: var(--accent);
+    width:62px; height:62px; border-radius:20px; display:grid; place-items:center; color:var(--c);
+    background: linear-gradient(150deg, color-mix(in srgb, var(--c) 26%, transparent), var(--glass) 70%);
+    border:1px solid color-mix(in srgb, var(--c) 38%, var(--edge));
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.14), 0 4px 18px color-mix(in srgb, var(--c) 14%, transparent);
+    backdrop-filter:blur(14px);
+    transition:transform .2s ease, box-shadow .2s ease, border-color .2s ease;
+  }
+  .dock .ic svg { width:29px; height:29px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+  .dock .ic img { width:32px; height:32px; border-radius:9px; object-fit:contain; }
+  .dock .ic b { font-size:25px; font-weight:600; }
+  .dock .name { font-size:12px; letter-spacing:.02em; max-width:78px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+                color:color-mix(in srgb, var(--fg) 62%, transparent); transition:color .2s; }
+  .dock a:hover .ic { transform:translateY(-5px); border-color:var(--c);
+                      box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 10px 28px color-mix(in srgb, var(--c) calc(var(--glow)*80%), transparent); }
+  .dock a:hover .name { color:var(--fg); }
+</style>
+</head>
+<body>
+<div class="stars" id="stars"></div>
+
+<div class="clock" id="clock" hidden>
+  <div id="digital"><div class="time" id="time"></div></div>
+  <svg id="analog" viewBox="-100 -100 200 200" style="display:none"></svg>
+  <div class="date" id="date"></div>
+  <button class="gear" id="gear" title="Настроить часы">⚙</button>
+</div>
+
+<div class="logo">
+  <img src="emblem.png" alt="">
+  <span>WARP</span>
+</div>
+
+<form id="sf" action="https://duckduckgo.com/" method="get" autocomplete="off">
+  <input name="q" id="q" type="text" placeholder="Поиск или адрес">
+  <div class="hint">Enter — найти · адрес откроется напрямую</div>
+</form>
+
+<nav class="dock" id="dock"></nav>
+
+<script>
+  const q = new URLSearchParams(location.search);
+  const root = document.documentElement;
+
+  // ---- поисковик из настроек: адрес сайта → напрямую, иначе → выбранный поисковик ----
+  const searchBase = q.get('search') || 'https://duckduckgo.com/?q=';
+  document.getElementById('sf').addEventListener('submit', (e) => {
+    const v = document.getElementById('q').value.trim();
+    if (!v) { e.preventDefault(); return; }
+    const isUrl = /^[a-z][a-z0-9+.-]*:/i.test(v) || (!/\s/.test(v) && (v.includes('.') || v.startsWith('localhost')));
+    e.preventDefault();
+    location.href = isUrl ? (v.includes('://') ? v : 'https://' + v) : searchBase + encodeURIComponent(v);
+  });
+
+  // ---- набор текста в любом месте страницы попадает в поле поиска ----
+  document.addEventListener('keydown', (e) => {
+    const box = document.getElementById('q');
+    if (document.activeElement === box || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key.length === 1) box.focus();   // символ вставится уже в поле
+  });
+
+  // ---- тема ----
+  const accent = q.get('accent');
+  if (/^#[0-9a-f]{6}$/i.test(accent || '')) {
+    root.style.setProperty('--accent', accent);
+    root.style.setProperty('--rgb', [1,3,5].map(i => parseInt(accent.substr(i,2),16)).join(','));
+  }
+  if (q.get('glow')) root.style.setProperty('--glow', q.get('glow'));
+  if (q.get('theme') === 'light') root.dataset.theme = 'light';
+
+  // ---- свой фон ----
+  const bgUrl = q.get('bg');
+  if (bgUrl && /^file:\/\//.test(bgUrl)) {
+    const blur = Math.max(0, parseFloat(q.get('bgblur') || '0')), dim = Math.min(0.95, Math.max(0, parseFloat(q.get('bgdim') || '0')));
+    const layer = document.createElement('div'); layer.className = 'bg';
+    layer.style.backgroundImage = 'url("' + bgUrl.replace(/"/g, '%22') + '")';
+    if (blur > 0) { layer.style.filter = 'blur(' + blur + 'px)'; layer.style.inset = '-' + (blur * 2) + 'px'; }
+    const veil = document.createElement('div'); veil.className = 'bgdim';
+    veil.style.background = (q.get('theme') === 'light' ? 'rgba(255,255,255,' : 'rgba(0,0,0,') + dim + ')';
+    document.body.prepend(layer, veil);
+    document.querySelector('.stars').style.display = 'none';
+  }
+
+  // ---- звёзды ----
+  const stars = document.getElementById('stars');
+  for (let i = 0; i < 14; i++) {
+    const d = document.createElement('i');
+    d.style.left = Math.random()*100 + '%'; d.style.top = Math.random()*100 + '%';
+    d.style.opacity = (0.25 + Math.random()*0.5).toFixed(2);
+    stars.appendChild(d);
+  }
+
+  // ---- быстрые ссылки: закладки (с настоящими значками сайтов) + набор по умолчанию ----
+  const ICONS = {
+    play:  '<rect x="3" y="5.5" width="18" height="13" rx="4"/><path d="M10 9.4v5.2l4.6-2.6z" fill="currentColor"/>',
+    code:  '<path d="M8.5 7 3.5 12l5 5M15.5 7l5 5-5 5M13.4 5 10.6 19"/>',
+    book:  '<path d="M12 6.6C10 5 7 4.6 4 5v13c3-.4 6 0 8 1.5 2-1.5 5-1.9 8-1.5V5c-3-.4-6 0-8 1.6zM12 6.6v12.9"/>',
+    flake: '<path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9M9.6 4.6 12 7l2.4-2.4M9.6 19.4 12 17l2.4 2.4"/>',
+    chat:  '<path d="M5 6.5h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-6.5L8 21v-3.5H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z"/><circle cx="9" cy="12" r="1" fill="currentColor"/><circle cx="15" cy="12" r="1" fill="currentColor"/>',
+    mail:  '<rect x="3" y="5.5" width="18" height="13" rx="3"/><path d="M3.8 7.6 12 13.6l8.2-6"/>',
+  };
+  const DEFAULTS = [
+    ['YouTube', 'https://www.youtube.com', 'play', '#ff5a64'],
+    ['GitHub', 'https://github.com', 'code', '#a3a9ff'],
+    ['Википедия', 'https://ru.wikipedia.org', 'book', '#5fd3ff'],
+    ['NixOS', 'https://search.nixos.org', 'flake', '#7ea6ff'],
+    ['Reddit', 'https://www.reddit.com', 'chat', '#ff9a5a'],
+    ['Почта', 'https://mail.google.com', 'mail', '#ffd166'],
+  ];
+  const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } };
+  const hueOf = (s) => { let h = 0; for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) % 360; return h; };
+  const dock = document.getElementById('dock');
+  const tile = (title, url, ic) => {
+    const a = document.createElement('a'); a.href = url; a.title = title;
+    const box = document.createElement('div'); box.className = 'ic';
+    if (ic.svg) { box.style.setProperty('--c', ic.color); box.innerHTML = '<svg viewBox="0 0 24 24">' + ic.svg + '</svg>'; }
+    else if (ic.img) { const im = document.createElement('img'); im.src = ic.img; im.alt = ''; box.appendChild(im); }
+    else { box.style.setProperty('--c', ic.color); const b = document.createElement('b'); b.textContent = ic.letter; box.appendChild(b); }
+    const name = document.createElement('div'); name.className = 'name'; name.textContent = title;
+    a.append(box, name); dock.appendChild(a);
+  };
+  let used = new Set(), count = 0;
+  try {
+    for (const [title, url, icon] of JSON.parse(q.get('links') || '[]')) {
+      if (!/^https?:\/\//.test(url) || count >= 8) continue;
+      const host = hostOf(url); used.add(host); count++;
+      const label = (title || host).trim();
+      tile(label.length > 14 ? label.slice(0, 13) + '…' : label, url,
+           icon ? {img: icon} : {letter: label.charAt(0).toUpperCase(), color: `hsl(${hueOf(host)} 75% 68%)`});
+    }
+  } catch (e) {}
+  for (const [title, url, svg, color] of DEFAULTS) {
+    if (count >= (used.size ? 8 : 6)) break;
+    if (used.has(hostOf(url))) continue;
+    tile(title, url, {svg: ICONS[svg], color}); count++;
+  }
+
+  // ---- часы ----
+  if (q.get('clock') === '1') {
+    const clock = document.getElementById('clock');
+    clock.hidden = false;
+    clock.dataset.pos = q.get('cpos') || 'center';
+    root.style.setProperty('--cs', q.get('csize') || '1');
+    const analog = q.get('cs') === 'analog';
+    const h24 = q.get('c24') !== '0', sec = q.get('csec') === '1', showDate = q.get('cdate') !== '0';
+    const tz = q.get('ctz') || undefined;
+    const fmt = (opts) => { try { return new Intl.DateTimeFormat('ru-RU', {...opts, timeZone: tz}); }
+                            catch (e) { return new Intl.DateTimeFormat('ru-RU', opts); } };
+    const fTime = fmt({hour:'2-digit', minute:'2-digit', second: sec ? '2-digit' : undefined, hourCycle: h24 ? 'h23' : 'h12'});
+    const fDate = fmt({weekday:'long', day:'numeric', month:'long'});
+    const fParts = fmt({hour:'numeric', minute:'numeric', second:'numeric', hourCycle:'h23'});
+    const timeEl = document.getElementById('time'), dateEl = document.getElementById('date');
+    const svg = document.getElementById('analog'), digital = document.getElementById('digital');
+    digital.hidden = analog; svg.style.display = analog ? 'block' : 'none';
+    if (!showDate) dateEl.hidden = true;
+
+    let hands = {};
+    if (analog) {
+      const NS = 'http://www.w3.org/2000/svg';
+      const el = (n, a) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); svg.appendChild(e); return e; };
+      el('circle', {r: 94, fill: 'rgba(255,255,255,.04)', stroke: 'var(--accent)', 'stroke-width': 2});
+      for (let i = 0; i < 60; i++) {
+        const big = i % 5 === 0, a = i * 6 * Math.PI / 180, r1 = big ? 80 : 86, r2 = 90;
+        el('line', {x1: Math.sin(a)*r1, y1: -Math.cos(a)*r1, x2: Math.sin(a)*r2, y2: -Math.cos(a)*r2,
+                    stroke: 'var(--fg)', 'stroke-width': big ? 2.4 : 1, opacity: big ? .9 : .35, 'stroke-linecap': 'round'});
+      }
+      hands.h = el('line', {y2: -46, stroke: 'var(--fg)', 'stroke-width': 5, 'stroke-linecap': 'round'});
+      hands.m = el('line', {y2: -68, stroke: 'var(--fg)', 'stroke-width': 3, 'stroke-linecap': 'round'});
+      if (sec) hands.s = el('line', {y1: 12, y2: -76, stroke: 'var(--accent)', 'stroke-width': 1.6, 'stroke-linecap': 'round'});
+      el('circle', {r: 4, fill: 'var(--accent)'});
+    }
+    let lastTime = '', lastDate = '';
+    const tick = () => {
+      const now = new Date();
+      if (analog) {
+        const p = {}; fParts.formatToParts(now).forEach(x => { if (x.type !== 'literal') p[x.type] = parseInt(x.value, 10) % 24; });
+        const s = p.second, m = p.minute + s/60, h = (p.hour % 12) + m/60;
+        hands.h.setAttribute('transform', `rotate(${h*30})`);
+        hands.m.setAttribute('transform', `rotate(${m*6})`);
+        if (hands.s) hands.s.setAttribute('transform', `rotate(${s*6})`);
+      } else {
+        const t = fTime.format(now);
+        if (t !== lastTime) { lastTime = t; timeEl.textContent = t; }
+      }
+      if (showDate) {
+        let d = fDate.format(now); d = d.charAt(0).toUpperCase() + d.slice(1);
+        if (d !== lastDate) { lastDate = d; dateEl.textContent = d; }
+      }
+      // следующий тик — ровно на смене секунды (или минуты, если секунды не показываем)
+      const wait = (sec || analog) ? 1000 - now.getMilliseconds() + 5 : (60 - now.getSeconds()) * 1000 - now.getMilliseconds() + 5;
+      setTimeout(tick, Math.max(50, wait));
+    };
+    tick();
+    document.getElementById('gear').addEventListener('click', () => {
+      try { window.webkit.messageHandlers.warpui.postMessage('clock'); } catch (e) {}
+    });
+  }
+</script>
+</body>
+</html>
