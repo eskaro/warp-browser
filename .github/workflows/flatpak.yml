@@ -32,12 +32,12 @@ jobs:
       - name: Build flatpak repo
         run: |
           flatpak-builder --disable-rofiles-fuse --force-clean --repo=repo \
-            --default-branch=stable flatpak/dev.warp.Browser.yml
+            flatpak/dev.warp.Browser.yml
       - name: Create bundle
         run: |
           flatpak build-bundle repo \
             "dev.warp.Browser-${{ github.ref_name }}-${{ matrix.arch }}.flatpak" \
-            dev.warp.Browser stable
+            dev.warp.Browser master
       - name: Upload to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
