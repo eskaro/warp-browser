@@ -32,7 +32,7 @@ jobs:
       - name: Build flatpak repo
         run: |
           flatpak-builder --disable-rofiles-fuse --force-clean --repo=repo \
-            flatpak/dev.warp.Browser.yml
+            build-dir flatpak/dev.warp.Browser.yml
       - name: Create bundle
         run: |
           flatpak build-bundle repo \
