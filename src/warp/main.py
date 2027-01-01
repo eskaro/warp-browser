@@ -3421,13 +3421,33 @@ class WarpApp(Adw.Application):
         win.present()
 
     def _about(self, *_):
-        Adw.AboutDialog(application_name="WARP Browser", application_icon=APP_ID, version="0.9.33",
+        Adw.AboutDialog(application_name="WARP Browser", application_icon=APP_ID, version="0.9.34",
                         comments="Личный браузер на WebKitGTK").present(self.props.active_window)
+
+
+def trim_web_cache(limit_mb=400):
+    """Держим WebKitCache под лимитом: при переполнении чистим кэш целиком (cookies/данные не трогаем)."""
+    cache = os.path.join(CACHE_DIR, "WebKitCache")
+    try:
+        total = 0
+        for root, _dirs, files in os.walk(cache):
+            for f in files:
+                try:
+                    total += os.path.getsize(os.path.join(root, f))
+                except OSError:
+                    pass
+        if total > limit_mb * 1024 * 1024:
+            if os.path.isdir(cache):
+                shutil.rmtree(cache)
+            os.makedirs(cache, exist_ok=True)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def main():
     if load_config().get("render_compat"):
         os.environ.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
+    trim_web_cache()
     return WarpApp().run(sys.argv)
 
 
