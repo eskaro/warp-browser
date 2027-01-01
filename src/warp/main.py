@@ -71,6 +71,7 @@ CONFIG_DIR = os.path.join(GLib.get_user_config_dir(), "warp")
 DATA_DIR = os.path.join(GLib.get_user_data_dir(), "warp")
 CACHE_DIR = os.path.join(GLib.get_user_cache_dir(), "warp")
 SLEEP_AFTER = 45  # секунд в фоне, после чего вкладка «засыпает» и освобождает память
+AUDIO_GRACE = 300  # секунд, после которых фоновую вкладку со звуком выгружаем принудительно
 CONFIG_PATH = os.path.join(CONFIG_DIR, "config.json")
 BG_DIR = os.path.join(DATA_DIR, "backgrounds")
 
@@ -93,6 +94,7 @@ DEFAULT_CONFIG = {
     "download_dir": "",         # пусто = стандартная папка «Загрузки»
     "download_ask": False,      # спрашивать, куда сохранять каждый файл
     "perf_opaque": False,       # непрозрачное окно на сайтах (меньше нагрузка на композитор/видеокарту)
+    "sleep_audio": True,        # выгружать фоновые вкладки со звуком/застрявшим флагом аудио после ~5 минут
     "render_compat": False,     # совместимый режим отрисовки WebKit (нужен перезапуск)
     "voice_lang": "ru-RU",      # язык распознавания речи
     "voice_perms": {},          # сайты, которым разрешён/запрещён голосовой ввод: {origin: bool}
@@ -1976,6 +1978,7 @@ class BrowserWindow(Adw.ApplicationWindow):
                 if tid:
                     GLib.source_remove(tid)
                     view._warp_sleep_timer = 0
+                view._warp_audio_tries = 0
                 if getattr(view, "_warp_sleeping", False):
                     view._warp_sleeping = False
                     uri = getattr(view, "_warp_sleep_uri", None)
@@ -1983,6 +1986,13 @@ class BrowserWindow(Adw.ApplicationWindow):
                         view.load_uri(uri)
             elif not tid and not getattr(view, "_warp_sleeping", False):
                 view._warp_sleep_timer = GLib.timeout_add_seconds(SLEEP_AFTER, self._sleep_view, view)
+
+    def _sleep_log(self, view, why):
+        try:
+            with open(os.path.join(CACHE_DIR, "sleep.log"), "a", encoding="utf-8") as f:
+                f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} | {os.path.basename(view.get_uri() or '?')[:40]} | {why}\n")
+        except Exception:  # noqa: BLE001
+            pass
 
     def _sleep_view(self, view):
         view._warp_sleep_timer = 0
@@ -1994,14 +2004,36 @@ class BrowserWindow(Adw.ApplicationWindow):
                 return False
             if view is self._current():
                 return False
-            # не усыпляем вкладку, если в ней играет звук или она ещё грузится — попробуем позже
-            if view.is_playing_audio() or view.is_loading():
+            if view.is_loading():
+                self._sleep_log(view, "loading — ждём")
                 view._warp_sleep_timer = GLib.timeout_add_seconds(SLEEP_AFTER, self._sleep_view, view)
                 return False
+            if view.is_playing_audio():
+                # звук во вкладке: по умолчанию держим, но не вечно — WebKit часто оставляет
+                # флаг аудио застрявшим после паузы, и вкладка копит память бесконечно
+                tries = getattr(view, "_warp_audio_tries", 0) + 1
+                view._warp_audio_tries = tries
+                if not self.app.load_config().get("sleep_audio", True):
+                    self._sleep_log(view, f"playing — держим (настройка выкл, попытка {tries})")
+                    view._warp_sleep_timer = GLib.timeout_add_seconds(SLEEP_AFTER, self._sleep_view, view)
+                    return False
+                if tries * SLEEP_AFTER < AUDIO_GRACE:
+                    self._sleep_log(view, f"playing — ждём {tries * SLEEP_AFTER}/{AUDIO_GRACE}с")
+                    view._warp_sleep_timer = GLib.timeout_add_seconds(SLEEP_AFTER, self._sleep_view, view)
+                    return False
+                self._sleep_log(view, f"playing {AUDIO_GRACE}с — выгружаем принудительно")
             view._warp_sleep_uri = uri
             view._warp_sleeping = True
-            view.terminate_web_process()  # процесс вкладки завершается, память освобождается
-        except Exception:  # noqa: BLE001
+            view._warp_audio_tries = 0
+            try:
+                view.terminate_web_process()  # процесс вкладки завершается, память освобождается
+                self._sleep_log(view, "уснула (web process завершён)")
+            except Exception as e:  # noqa: BLE001
+                self._sleep_log(view, f"ОШИБКА terminate: {e}")
+                view._warp_sleeping = False
+                view._warp_sleep_timer = GLib.timeout_add_seconds(SLEEP_AFTER, self._sleep_view, view)
+        except Exception as e:  # noqa: BLE001
+            self._sleep_log(view, f"ОШИБКА: {e}")
             view._warp_sleeping = False
         return False
 
@@ -2446,6 +2478,8 @@ def show_preferences(app, parent, page="look"):
            "Стекло остаётся на стартовой странице; на сайтах окно сплошное — композитору (Hyprland blur) не нужно размывать фон на каждом кадре")
     switch(gp2, "render_compat", "Совместимый режим отрисовки",
            "Включайте, если картинка рвётся или лагает (бывает на NVIDIA). Нужен перезапуск браузера")
+    switch(gp2, "sleep_audio", "Выгружать фоновые вкладки со звуком",
+           "Вкладка в фоне выгружается из памяти даже если WebKit считает, что там играет звук (после ~5 минут). Выключите, если слушаете музыку в фоновой вкладке")
 
     # --- фон стартовой страницы
     gb = Adw.PreferencesGroup(title="Фон стартовой страницы",
@@ -3387,7 +3421,7 @@ class WarpApp(Adw.Application):
         win.present()
 
     def _about(self, *_):
-        Adw.AboutDialog(application_name="WARP Browser", application_icon=APP_ID, version="0.9.32",
+        Adw.AboutDialog(application_name="WARP Browser", application_icon=APP_ID, version="0.9.33",
                         comments="Личный браузер на WebKitGTK").present(self.props.active_window)
 
 
