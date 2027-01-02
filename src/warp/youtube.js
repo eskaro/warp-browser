@@ -47,7 +47,7 @@
       const skip = document.querySelector(
         ".ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern");
       if (skip) skip.click();
-      if (isFinite(v.duration) && v.duration > 0) {
+      if (isFinite(v.duration) && v.duration > 0 && !v.seeking && v.currentTime < v.duration - 0.5) {
         if (!v.muted) { v.muted = true; mutedByUs = true; }
         v.currentTime = v.duration;
       }

@@ -78,6 +78,7 @@ BG_DIR = os.path.join(DATA_DIR, "backgrounds")
 DEFAULT_CONFIG = {
     "proxy": "socks5://127.0.0.1:1080",  # для кнопки VPN
     "adblock": True,
+    "youtube_h264": True,  # YouTube отдаёт H.264 вместо VP9/AV1 (для старых видеокарт)
     "youtube": True,       # SponsorBlock + пропуск рекламы на YouTube
     "theme": "dark",       # system | dark | light
     "search": "duckduckgo",  # поисковик для адресной строки (см. SEARCH_ENGINES)
@@ -355,6 +356,7 @@ class Features:
             with open(os.path.join(HERE, name), encoding="utf-8") as f:
                 return f.read()
         self._yt_source = read("youtube.js")
+        self._h264_source = read("h264.js")
         self._cnt_source = read("counter.js")
         self._cnt_page_source = read("counter_page.js")
         self._kp_source = read("keepass.js")
@@ -536,6 +538,11 @@ class Features:
         ucm.add_script(WebKit.UserScript.new_for_world(
             self._kp_source, WebKit.UserContentInjectedFrames.TOP_FRAME,
             WebKit.UserScriptInjectionTime.START, "warp", None, None))
+        if cfg["youtube_h264"]:
+            ucm.add_script(WebKit.UserScript.new(
+                self._h264_source, WebKit.UserContentInjectedFrames.ALL_FRAMES,
+                WebKit.UserScriptInjectionTime.START,
+                ["https://*.youtube.com/*", "https://*.youtube-nocookie.com/*"], None))
         if cfg["youtube"]:
             ucm.add_script(WebKit.UserScript.new_for_world(
                 self._yt_source, WebKit.UserContentInjectedFrames.TOP_FRAME,
@@ -1786,6 +1793,8 @@ class BrowserWindow(Adw.ApplicationWindow):
         session = self.app.sessions.private if self.private else self.app.sessions.normal
         view = WebKit.WebView(related_view=related) if related is not None else WebKit.WebView(network_session=session)
         view.set_background_color(Gdk.RGBA())
+        if related is not None:  # у связанных вкладок может быть общий веб-процесс
+            view._warp_shared = related._warp_shared = True
         st = view.get_settings()
         st.set_enable_developer_extras(True)
         try:
@@ -1949,12 +1958,14 @@ class BrowserWindow(Adw.ApplicationWindow):
             pass
         self.header.set_visible(False)
         self.tab_bar.set_visible(False)
+        self.add_css_class("opaque")
         if not self.is_fullscreen():
             self.fullscreen()
 
     def _on_leave_fullscreen(self, view):
         self.header.set_visible(True)
         self.tab_bar.set_visible(True)
+        self._update_opaque(view)
         if self.is_fullscreen():
             self.unfullscreen()
 
@@ -2035,7 +2046,7 @@ class BrowserWindow(Adw.ApplicationWindow):
             uri = view.get_uri() or ""
             if getattr(view, "_warp_sleeping", False) or not self._is_web(uri):
                 return False
-            if view is self._current():
+            if view is self._current() or getattr(view, "_warp_shared", False):
                 return False
             if view.is_loading():
                 self._sleep_log(view, "loading — ждём")
@@ -2054,21 +2065,43 @@ class BrowserWindow(Adw.ApplicationWindow):
                     self._sleep_log(view, f"playing — ждём {tries * SLEEP_AFTER}/{AUDIO_GRACE}с")
                     view._warp_sleep_timer = GLib.timeout_add_seconds(SLEEP_AFTER, self._sleep_view, view)
                     return False
-                self._sleep_log(view, f"playing {AUDIO_GRACE}с — выгружаем принудительно")
-            view._warp_sleep_uri = uri
-            view._warp_sleeping = True
-            view._warp_audio_tries = 0
-            try:
-                view.terminate_web_process()  # процесс вкладки завершается, память освобождается
-                self._sleep_log(view, "уснула (web process завершён)")
-            except Exception as e:  # noqa: BLE001
-                self._sleep_log(view, f"ОШИБКА terminate: {e}")
-                view._warp_sleeping = False
-                view._warp_sleep_timer = GLib.timeout_add_seconds(SLEEP_AFTER, self._sleep_view, view)
+                # прежде чем выгружать, спрашиваем страницу, играет ли что-то на самом деле
+                view.evaluate_javascript(
+                    "[...document.querySelectorAll('video,audio')].some(m => !m.paused && !m.ended && !m.muted)",
+                    -1, None, None, None, self._on_playing_checked)
+                return False
+            self._suspend(view, uri)
         except Exception as e:  # noqa: BLE001
             self._sleep_log(view, f"ОШИБКА: {e}")
             view._warp_sleeping = False
         return False
+
+    def _on_playing_checked(self, view, result):
+        try:
+            playing = view.evaluate_javascript_finish(result).to_boolean()
+        except GLib.Error:
+            playing = False
+        selected = self.tab_view.get_selected_page()
+        if any(v is view and p is selected for p, v in self._iter_pages_views()):
+            return  # пока проверяли, вкладку открыли
+        if not any(v is view for _p, v in self._iter_pages_views()) or getattr(view, "_warp_sleep_timer", 0):
+            return  # вкладку закрыли или уже идёт новый отсчёт
+        if playing:
+            view._warp_sleep_timer = GLib.timeout_add_seconds(SLEEP_AFTER, self._sleep_view, view)
+        else:
+            self._suspend(view, view.get_uri() or "")
+
+    def _suspend(self, view, uri):
+        view._warp_sleep_uri = uri
+        view._warp_sleeping = True
+        view._warp_audio_tries = 0
+        try:
+            view.terminate_web_process()  # процесс вкладки завершается, память освобождается
+            self._sleep_log(view, "уснула (web process завершён)")
+        except Exception as e:  # noqa: BLE001
+            self._sleep_log(view, f"ОШИБКА terminate: {e}")
+            view._warp_sleeping = False
+            view._warp_sleep_timer = GLib.timeout_add_seconds(SLEEP_AFTER, self._sleep_view, view)
 
     def _on_page_changed(self, *_):
         view = self._current()
@@ -3477,13 +3510,24 @@ def trim_web_cache(limit_mb=400):
         pass
 
 
+def apply_render_compat():
+    """Настройка «Совместимый режим отрисовки»: кадры через разделяемую память (медленнее, но надёжнее)."""
+    try:
+        with open(CONFIG_PATH, encoding="utf-8") as f:
+            compat = bool(json.load(f).get("render_compat"))
+    except Exception:  # noqa: BLE001
+        compat = False
+    if compat:
+        os.environ["WEBKIT_DMABUF_RENDERER_FORCE_SHM"] = "1"
+
+
 def main():
-    os.environ.setdefault("WEBKIT_DMABUF_RENDERER_FORCE_SHM", "1")
     os.environ.pop("WEBKIT_DISABLE_COMPOSITING_MODE", None)
     os.environ.pop("WEBKIT_DISABLE_DMABUF_RENDERER", None)
     os.environ.pop("GSK_RENDERER", None)
     os.environ.pop("LIBGL_ALWAYS_SOFTWARE", None)
     os.environ.pop("WEBKIT_SKIA_CPU_PAINTING", None)
+    apply_render_compat()
     trim_web_cache()
     return WarpApp().run(sys.argv)
 
