@@ -504,6 +504,13 @@ class Features:
         ucm = view.get_user_content_manager()
         ucm.remove_all_filters()
         ucm.remove_all_scripts()
+        # 02.01.2027: обход краша WebKitGTK 2.54.3 (View Transitions -> abort
+        # в FrameRenderer::graphicsLayerFactory): отключаем startViewTransition
+        ucm.add_script(WebKit.UserScript.new(
+            "Object.defineProperty(Document.prototype,'startViewTransition',"
+            "{value:undefined,writable:false,configurable:false});",
+            WebKit.UserContentInjectedFrames.ALL_FRAMES,
+            WebKit.UserScriptInjectionTime.START, None, None))
         if cfg["adblock"]:
             for f in self.filters.values():
                 ucm.add_filter(f)
@@ -1781,6 +1788,28 @@ class BrowserWindow(Adw.ApplicationWindow):
         view.set_background_color(Gdk.RGBA())
         st = view.get_settings()
         st.set_enable_developer_extras(True)
+        try:
+            st.set_enable_fullscreen(True)
+            print("fullscreen setting:", st.get_enable_fullscreen())
+        except Exception as e:
+            print("fs-setting-err:", e)
+        try:
+            st.set_hardware_acceleration_policy(WebKit.HardwareAccelerationPolicy.ALWAYS)
+        except Exception:
+            pass
+        try:
+            feats = WebKit.Settings.get_all_features()
+            for i in range(feats.get_length()):
+                f = feats.get(i)
+                ident = f.get_identifier() or ""
+                if "ViewTransition" in ident or "view-transition" in ident:
+                    try:
+                        f.set_enabled(False)
+                        print("feature off:", ident)
+                    except Exception:
+                        pass
+        except Exception:
+            pass
         for prop, val in (("enable-smooth-scrolling", True), ("enable-page-cache", False),
                           ("enable-back-forward-navigation-gestures", True), ("enable-webrtc", True),
                           ("enable-media-stream", True)):
@@ -1914,6 +1943,10 @@ class BrowserWindow(Adw.ApplicationWindow):
 
     def _on_enter_fullscreen(self, view):
         """Видео на весь экран: убираем верхнюю панель и разворачиваем окно."""
+        try:
+            open(os.path.expanduser("~/.cache/warp/fs.log"), "a").write("enter-fullscreen " + str(view.get_uri())[:80] + chr(10))
+        except Exception:
+            pass
         self.header.set_visible(False)
         self.tab_bar.set_visible(False)
         if not self.is_fullscreen():
@@ -3445,8 +3478,12 @@ def trim_web_cache(limit_mb=400):
 
 
 def main():
-    if load_config().get("render_compat"):
-        os.environ.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
+    os.environ.setdefault("WEBKIT_DMABUF_RENDERER_FORCE_SHM", "1")
+    os.environ.pop("WEBKIT_DISABLE_COMPOSITING_MODE", None)
+    os.environ.pop("WEBKIT_DISABLE_DMABUF_RENDERER", None)
+    os.environ.pop("GSK_RENDERER", None)
+    os.environ.pop("LIBGL_ALWAYS_SOFTWARE", None)
+    os.environ.pop("WEBKIT_SKIA_CPU_PAINTING", None)
     trim_web_cache()
     return WarpApp().run(sys.argv)
 
